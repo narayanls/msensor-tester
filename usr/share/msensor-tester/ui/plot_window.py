@@ -15,7 +15,8 @@ from core import APP_NAME  # noqa: E402
 from core.i18n import _  # noqa: E402
 
 from .format import fmt_int  # noqa: E402
-from .theme import mix, theme, to_hex  # noqa: E402
+from .theme import mix, to_hex  # noqa: E402
+from .theme import theme as app_theme  # noqa: E402
 
 SMOOTH_MS = 8.0          # janela da média (125 Hz), igual ao "plot_fit" do MouseTester
 
@@ -132,13 +133,13 @@ class PlotWindow(Adw.Window):
         toolbar_view.set_content(box)
         self.set_content(toolbar_view)
 
-        self._theme_handler = theme.connect("changed", lambda *_: self.schedule())
+        self._theme_handler = app_theme.connect("changed", lambda *_: self.schedule())
         self.connect("close-request", self._on_close)
         self.refresh()
 
     def _on_close(self, *_args):
         if self._theme_handler:
-            theme.disconnect(self._theme_handler)
+            app_theme.disconnect(self._theme_handler)
             self._theme_handler = None
         if self._pending:
             GLib.source_remove(self._pending)
@@ -177,23 +178,23 @@ class PlotWindow(Adw.Window):
     @staticmethod
     def _theme():
         return {
-            "dark": theme.dark,
-            "bg": theme.hex("bg"),
-            "panel": theme.hex("surface"),
-            "fg": theme.hex("text"),
-            "muted": theme.hex("muted"),
-            "grid": theme.primary,
+            "dark": app_theme.dark,
+            "bg": app_theme.hex("bg"),
+            "panel": app_theme.hex("surface"),
+            "fg": app_theme.hex("text"),
+            "muted": app_theme.hex("muted"),
+            "grid": app_theme.primary,
         }
 
     @staticmethod
     def _color(name, _theme=None):
-        return getattr(theme, ROLES[name])
+        return getattr(app_theme, ROLES[name])
 
     @staticmethod
     def _smooth_color(name, _theme=None):
         # Linha suavizada: a cor da série puxada para a cor do texto (contrasta
         # tanto no tema escuro quanto no claro).
-        return to_hex(mix(theme.rgba(ROLES[name]), theme.rgba("text"), 0.5))
+        return to_hex(mix(app_theme.rgba(ROLES[name]), app_theme.rgba("text"), 0.5))
 
     # =============================================================== desenho
     def _series(self, ax, x, y, name, theme, label=None, allow_smooth=True):
@@ -208,7 +209,7 @@ class PlotWindow(Adw.Window):
         if allow_smooth and self.smooth_check.get_active():
             sx, sy = smooth(x, y)
             glow = self._color(name, theme)
-            strength = 1.0 if theme.dark else 0.6
+            strength = 1.0 if theme["dark"] else 0.6
             for lw, alpha in ((7, 0.10 * strength), (4, 0.20 * strength)):
                 ax.plot(sx, sy, "-", lw=lw, color=glow, alpha=alpha, solid_capstyle="round")
             ax.plot(sx, sy, "-", lw=1.8, color=self._smooth_color(name, theme))
