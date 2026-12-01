@@ -8,15 +8,9 @@ A aba **Sensor** segue o [MouseTester](https://github.com/microe1/MouseTester) d
 
 Interface em português (pt-BR) e em inglês para sistemas em outros idiomas.
 
-Exemplo de testes:
+Interface moderna:
 
-
-https://github.com/user-attachments/assets/7f8cc69c-a1e7-44c1-ac63-f7493af78ade
-
-
-
-
-
+<img width="950" height="1027" alt="satty-20261201-170803" src="https://github.com/user-attachments/assets/2539aeac-2f3d-4434-8ae4-8822ac47e190" />
 
 
 ## Instalação
