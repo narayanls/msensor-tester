@@ -1,4 +1,4 @@
-"""Aba "Polling rate": medidor ao vivo + resumo estatístico."""
+"""Aba "Polling rate": medidor circular ao vivo + gráficos + resumo estatístico."""
 
 import time
 
@@ -13,7 +13,7 @@ from core.i18n import _  # noqa: E402
 from core.stats import LivePolling, histogram, nearest_rate  # noqa: E402
 
 from .format import fmt_hz, fmt_int, fmt_num, fmt_percent, fmt_us  # noqa: E402
-from .live_graph import HistogramView, RateGraph  # noqa: E402
+from .live_graph import HistogramView, HzGauge, RateGraph  # noqa: E402
 
 IDLE, ARMED, RUNNING = range(3)
 TICK_MS = 16
@@ -39,66 +39,94 @@ class PollingPage(Gtk.Box):
 
         scrolled = Gtk.ScrolledWindow(vexpand=True)
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        clamp = Adw.Clamp(maximum_size=900, tightening_threshold=600)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        clamp = Adw.Clamp(maximum_size=1040, tightening_threshold=720)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         for side in ("top", "bottom"):
-            getattr(content, f"set_margin_{side}")(20)
+            getattr(content, f"set_margin_{side}")(22)
         for side in ("start", "end"):
-            getattr(content, f"set_margin_{side}")(16)
+            getattr(content, f"set_margin_{side}")(22)
         clamp.set_child(content)
         scrolled.set_child(clamp)
         self.append(scrolled)
 
-        # ---------------------------------------------------- número grande
-        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, halign=Gtk.Align.CENTER)
+        # ---------------------------------------------- medidor + painel
+        hero = Gtk.Box(spacing=16)
+
+        gauge_card = Gtk.Box(valign=Gtk.Align.START)
+        gauge_card.add_css_class("g-card")
+        gauge_card.add_css_class("glow")
+        self.gauge = HzGauge(320)
+        gauge_overlay = Gtk.Overlay(child=self.gauge)
+        readout = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
+                          halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        readout.set_margin_top(18)
+        readout.set_can_target(False)
         self.caption = Gtk.Label(label=_("CURRENT"))
         self.caption.add_css_class("hz-caption")
-        number_row = Gtk.Box(spacing=8, halign=Gtk.Align.CENTER)
         self.hz_label = Gtk.Label(label="—")
         self.hz_label.add_css_class("hz-value")
-        unit = Gtk.Label(label="Hz", valign=Gtk.Align.BASELINE)
+        unit = Gtk.Label(label="HZ")
         unit.add_css_class("hz-unit")
-        number_row.append(self.hz_label)
-        number_row.append(unit)
-        self.badge = Gtk.Label(halign=Gtk.Align.CENTER)
+        self.badge = Gtk.Label(halign=Gtk.Align.CENTER, margin_top=8)
         self.badge.add_css_class("badge")
         self.badge.set_visible(False)
-        hero.append(self.caption)
-        hero.append(number_row)
-        hero.append(self.badge)
-        content.append(hero)
+        readout.append(self.caption)
+        readout.append(self.hz_label)
+        readout.append(unit)
+        readout.append(self.badge)
+        gauge_overlay.add_overlay(readout)
+        gauge_card.append(gauge_overlay)
+        hero.append(gauge_card)
 
-        # ------------------------------------------------------- mini-cards
-        tiles = Gtk.Box(spacing=10, homogeneous=True)
-        self.tile_avg = self._tile(tiles, _("Average"))
-        self.tile_peak = self._tile(tiles, _("Peak"))
-        self.tile_reports = self._tile(tiles, _("Reports"))
-        self.tile_time = self._tile(tiles, _("Time left"))
-        content.append(tiles)
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, hexpand=True,
+                        valign=Gtk.Align.CENTER)
+        grid = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True)
+        self.tile_avg = self._tile(grid, _("Average"), 0, 0)
+        self.tile_peak = self._tile(grid, _("Peak"), 1, 0)
+        self.tile_reports = self._tile(grid, _("Reports"), 0, 1)
+        self.tile_time, time_box = self._tile(grid, _("Time left"), 1, 1, with_box=True)
+        self.progress = Gtk.ProgressBar(fraction=0.0, margin_top=6)
+        self.progress.add_css_class("neon")
+        time_box.append(self.progress)
+        panel.append(grid)
 
         # ----------------------------------------------------------- controles
-        controls = Gtk.Box(spacing=10, halign=Gtk.Align.CENTER)
-        dur_label = Gtk.Label(label=_("Duration"))
-        dur_label.add_css_class("dim-label")
-        self.duration_dd = Gtk.DropDown.new_from_strings([f"{d} s" for d in DURATIONS])
+        controls = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        controls.add_css_class("g-card")
+        controls.add_css_class("g-card-pad")
+        dur_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
+        dur_label = Gtk.Label(label=_("Duration").upper(), xalign=0)
+        dur_label.add_css_class("section-title")
+        dur_box.append(dur_label)
+        self.duration_box = Gtk.Box(spacing=2, halign=Gtk.Align.START)
+        self.duration_box.add_css_class("segmented")
         saved = self.settings.get("polling_duration")
-        self.duration_dd.set_selected(DURATIONS.index(saved) if saved in DURATIONS else 1)
-        self.duration_dd.connect(
-            "notify::selected",
-            lambda dd, _p: self.settings.set("polling_duration", DURATIONS[dd.get_selected()]),
-        )
-        self.start_btn = Gtk.Button()
-        self.start_btn.add_css_class("pill")
-        self.start_btn.add_css_class("suggested-action")
-        self.start_btn.connect("clicked", lambda *_: self.toggle())
-        controls.append(dur_label)
-        controls.append(self.duration_dd)
-        controls.append(self.start_btn)
-        content.append(controls)
+        self._dur_index = DURATIONS.index(saved) if saved in DURATIONS else 1
+        self.duration_buttons = []
+        group = None
+        for i, seconds in enumerate(DURATIONS):
+            button = Gtk.ToggleButton(label=f"{seconds}s")
+            if group is None:
+                group = button
+            else:
+                button.set_group(group)
+            button.set_active(i == self._dur_index)
+            button.connect("toggled", self._on_duration_toggled, i)
+            self.duration_box.append(button)
+            self.duration_buttons.append(button)
+        dur_box.append(self.duration_box)
+        controls.append(dur_box)
 
-        self.instructions = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER)
-        self.instructions.add_css_class("dim-label")
-        content.append(self.instructions)
+        self.start_btn = Gtk.Button()
+        self.start_btn.connect("clicked", lambda *_: self.toggle())
+        controls.append(self.start_btn)
+        panel.append(controls)
+
+        self.instructions = Gtk.Label(wrap=True, xalign=0)
+        self.instructions.add_css_class("instructions-text")
+        panel.append(self.instructions)
+        hero.append(panel)
+        content.append(hero)
 
         # ------------------------------------------------------------ gráficos
         self.graph = RateGraph(220)
@@ -107,10 +135,15 @@ class PollingPage(Gtk.Box):
         content.append(self._card(_("Interval between reports"), self.hist))
 
         # ------------------------------------------------------------- resumo
-        self.results = Adw.PreferencesGroup(
-            title=_("Detailed result"),
-            description=_("Pauses in movement are excluded from the calculations."),
-        )
+        self.results = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        head = Gtk.Label(label=_("Detailed result").upper(), xalign=0)
+        head.add_css_class("section-title")
+        note = Gtk.Label(label=_("Pauses in movement are excluded from the calculations."),
+                         xalign=0, wrap=True)
+        note.add_css_class("stat-sub")
+        self.results.append(head)
+        self.results.append(note)
+        flow = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True, margin_top=6)
         self.rows = {}
         for key, title, subtitle in (
             ("nominal", _("Detected rate"), _("Nearest standard rate")),
@@ -125,14 +158,8 @@ class PollingPage(Gtk.Box):
             ("pauses", _("Pauses"), _("Times the movement stopped during the test")),
             ("dropped", _("Kernel buffer overflows"), _("Should be zero")),
         ):
-            row = Adw.ActionRow(title=title)
-            if subtitle:
-                row.set_subtitle(subtitle)
-            value = Gtk.Label(label="—", xalign=1, selectable=True)
-            value.add_css_class("numeric")
-            row.add_suffix(value)
-            self.results.add(row)
-            self.rows[key] = value
+            self.rows[key] = self._result_tile(flow, title, subtitle)
+        self.results.append(flow)
         self.results.set_visible(False)
         content.append(self.results)
 
@@ -140,47 +167,82 @@ class PollingPage(Gtk.Box):
 
     # ================================================================ widgets
     @staticmethod
-    def _tile(parent, title):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        box.add_css_class("card")
+    def _tile(grid, title, col, row, with_box=False):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.add_css_class("g-card")
         box.add_css_class("stat-tile")
-        label = Gtk.Label(label=title, xalign=0)
+        label = Gtk.Label(label=title.upper(), xalign=0)
         label.add_css_class("stat-label")
         value = Gtk.Label(label="—", xalign=0)
         value.add_css_class("stat-value")
+        value.add_css_class("big")
         box.append(label)
         box.append(value)
-        parent.append(box)
+        grid.attach(box, col, row, 1, 1)
+        return (value, box) if with_box else value
+
+    @staticmethod
+    def _result_tile(parent, title, subtitle=None, big=False):
+        tile = Gtk.Box(spacing=12)
+        tile.add_css_class("g-card")
+        tile.add_css_class("stat-tile")
+        bar = Gtk.Box()
+        bar.add_css_class("stat-accent")
+        tile.append(bar)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
+        label = Gtk.Label(label=title.upper(), xalign=0, wrap=True)
+        label.add_css_class("stat-label")
+        value = Gtk.Label(label="—", xalign=0, wrap=True, selectable=True)
+        value.add_css_class("stat-value")
+        if big:
+            value.add_css_class("big")
+        inner.append(label)
+        inner.append(value)
+        if subtitle:
+            sub = Gtk.Label(label=subtitle, xalign=0, wrap=True)
+            sub.add_css_class("stat-sub")
+            inner.append(sub)
+        tile.append(inner)
+        index = getattr(parent, "_tiles", 0)
+        parent.attach(tile, index % 3, index // 3, 1, 1)
+        parent._tiles = index + 1
         return value
 
     @staticmethod
     def _card(title, child):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        box.add_css_class("card")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.add_css_class("g-card")
         box.add_css_class("graph-card")
-        label = Gtk.Label(label=title, xalign=0)
-        label.add_css_class("heading")
+        label = Gtk.Label(label=title.upper(), xalign=0)
+        label.add_css_class("section-title")
         box.append(label)
         box.append(child)
         return box
 
+    def _on_duration_toggled(self, button, index):
+        if button.get_active():
+            self._dur_index = index
+            self.settings.set("polling_duration", DURATIONS[index])
+
     def _duration(self):
-        return DURATIONS[self.duration_dd.get_selected()]
+        return DURATIONS[self._dur_index]
 
     def _set_button(self, running):
         if running:
             self.start_btn.set_child(
-                Adw.ButtonContent(label=_("Cancel (Esc)"), icon_name="media-playback-stop-symbolic")
+                Adw.ButtonContent(label=_("Cancel (Esc)").upper(),
+                                  icon_name="media-playback-stop-symbolic")
             )
-            self.start_btn.remove_css_class("suggested-action")
-            self.start_btn.add_css_class("destructive-action")
+            self.start_btn.remove_css_class("g-primary")
+            self.start_btn.add_css_class("g-danger")
         else:
             self.start_btn.set_child(
-                Adw.ButtonContent(label=_("Start test (F1)"), icon_name="media-playback-start-symbolic")
+                Adw.ButtonContent(label=_("Start test (F1)").upper(),
+                                  icon_name="media-playback-start-symbolic")
             )
-            self.start_btn.remove_css_class("destructive-action")
-            self.start_btn.add_css_class("suggested-action")
-        self.duration_dd.set_sensitive(not running)
+            self.start_btn.remove_css_class("g-danger")
+            self.start_btn.add_css_class("g-primary")
+        self.duration_box.set_sensitive(not running)
 
     def _set_idle(self):
         self._set_button(False)
@@ -234,6 +296,8 @@ class PollingPage(Gtk.Box):
         self.badge.set_visible(False)
         self.caption.set_label(_("CURRENT"))
         self.hz_label.set_label("—")
+        self.gauge.reset()
+        self.progress.set_fraction(0.0)
         for tile in (self.tile_avg, self.tile_peak, self.tile_reports):
             tile.set_label("—")
         self.tile_time.set_label(f"{self._duration()} s")
@@ -254,6 +318,8 @@ class PollingPage(Gtk.Box):
         self.hz_label.set_label("—")
         self.caption.set_label(_("CURRENT"))
         self.tile_time.set_label("—")
+        self.gauge.reset()
+        self.progress.set_fraction(0.0)
         self._set_idle()
         self.instructions.set_label(_("Test cancelled."))
 
@@ -318,12 +384,14 @@ class PollingPage(Gtk.Box):
         self.hz_label.set_label(fmt_int(round(hz)) if hz else "—")
         self.tile_reports.set_label(fmt_int(len(self.live.t)))
         self.tile_time.set_label(f"{fmt_num(max(duration - elapsed, 0), 1)} s")
+        self.progress.set_fraction(min(elapsed / duration, 1.0))
         if self.live.peak:
             self.tile_peak.set_label(fmt_hz(self.live.peak, 0))
         valid = [v for _t, v in self.live.history if v]
         if valid:
             self.tile_avg.set_label(fmt_hz(sum(valid) / len(valid), 0))
         nominal = nearest_rate(self.live.peak) if self.live.peak else None
+        self.gauge.set_value(hz or 0, nominal)
         self.graph.set_data(self.live.history, duration, nominal)
 
         self._ticks += 1
@@ -350,6 +418,7 @@ class PollingPage(Gtk.Box):
 
         if not summary.valid:
             self.instructions.set_label(_("Not enough data. Move the mouse continuously during the test."))
+            self.gauge.reset()
             return
 
         dev = self.win.current_device()
@@ -370,6 +439,8 @@ class PollingPage(Gtk.Box):
         self.tile_peak.set_label(fmt_hz(summary.peak_hz, 0))
         self.tile_reports.set_label(fmt_int(summary.reports))
         self.tile_time.set_label("0 s")
+        self.progress.set_fraction(1.0)
+        self.gauge.set_value(summary.average_hz, summary.nominal_hz)
 
         nominal_us = 1e6 / summary.nominal_hz
         counts, edges = histogram(summary.intervals_us, summary.nominal_hz)

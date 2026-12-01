@@ -19,6 +19,7 @@ from core.mouselog import MouseLog  # noqa: E402
 from core.stats import summarize  # noqa: E402
 
 from .format import fmt_hz, fmt_int, fmt_num  # noqa: E402
+from .live_graph import TrajectoryView  # noqa: E402
 from .test_pad import TestPad  # noqa: E402
 
 IDLE, MEASURE_WAIT, MEASURE, COLLECT_WAIT, COLLECT = range(5)
@@ -46,12 +47,12 @@ class SensorPage(Gtk.Box):
 
         scrolled = Gtk.ScrolledWindow(vexpand=True)
         scrolled.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        clamp = Adw.Clamp(maximum_size=760, tightening_threshold=560)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22)
+        clamp = Adw.Clamp(maximum_size=1040, tightening_threshold=720)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         for side in ("top", "bottom"):
-            getattr(content, f"set_margin_{side}")(24)
+            getattr(content, f"set_margin_{side}")(22)
         for side in ("start", "end"):
-            getattr(content, f"set_margin_{side}")(16)
+            getattr(content, f"set_margin_{side}")(22)
         clamp.set_child(content)
         scrolled.set_child(clamp)
         overlay = Gtk.Overlay(child=scrolled, vexpand=True)
@@ -60,45 +61,54 @@ class SensorPage(Gtk.Box):
         self.append(overlay)
 
         # ------------------------------------------------- cartão de status
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        card.add_css_class("card")
-        card.add_css_class("instructions")
+        card = Gtk.Box(spacing=16)
+        card.add_css_class("g-card")
+        card.add_css_class("glow")
+        card.add_css_class("g-card-pad")
+        self.status_led = Gtk.Box(valign=Gtk.Align.START, margin_top=9)
+        self.status_led.add_css_class("led")
+        card.append(self.status_led)
+        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
         self.status_title = Gtk.Label(xalign=0, wrap=True)
-        self.status_title.add_css_class("title-3")
+        self.status_title.add_css_class("status-title")
         self.status_text = Gtk.Label(xalign=0, wrap=True, selectable=False)
+        self.status_text.add_css_class("status-text")
         self.status_live = Gtk.Label(xalign=0)
-        self.status_live.add_css_class("numeric")
-        self.status_live.add_css_class("dim-label")
-        card.append(self.status_title)
-        card.append(self.status_text)
-        card.append(self.status_live)
+        self.status_live.add_css_class("status-live")
+        texts.append(self.status_title)
+        texts.append(self.status_text)
+        texts.append(self.status_live)
+        card.append(texts)
         content.append(card)
 
         # ------------------------------------------------------------ botões
-        actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        row1 = Gtk.Box(spacing=10, homogeneous=True)
-        row2 = Gtk.Box(spacing=10, homogeneous=True)
+        tiles = Gtk.Box(spacing=14, homogeneous=True)
+        self.btn_measure = self._action_tile(_("Measure CPI"), "find-location-symbolic",
+                                             self.start_measure)
+        self.btn_collect = self._action_tile(_("Collect (F1)"), "media-record-symbolic",
+                                             self.start_collect, primary=True)
+        tiles.append(self.btn_measure)
+        tiles.append(self.btn_collect)
+        content.append(tiles)
 
-        self.btn_measure = self._button(_("Measure CPI"), "find-location-symbolic", self.start_measure)
-        self.btn_collect = self._button(_("Collect (F1)"), "media-record-symbolic", self.start_collect)
-        self.btn_collect.add_css_class("suggested-action")
+        tools = Gtk.Box(spacing=10, homogeneous=True)
         self.btn_plot = self._button(_("Plots (F3)"), "applications-graphics-symbolic", self.open_plots)
         self.btn_save = self._button(_("Save CSV"), "document-save-symbolic", self.save_csv)
         self.btn_load = self._button(_("Open CSV"), "document-open-symbolic", self.load_csv)
-        for b in (self.btn_measure, self.btn_collect):
-            row1.append(b)
         for b in (self.btn_plot, self.btn_save, self.btn_load):
-            row2.append(b)
-        actions.append(row1)
-        actions.append(row2)
-        content.append(actions)
+            tools.append(b)
+        content.append(tools)
 
-        # ---------------------------------------------------- configurações
-        group = Adw.PreferencesGroup(title=_("Settings"))
+        # ------------------------------------ configurações + trajetória
+        columns = Gtk.Box(spacing=14, homogeneous=True)
+
+        settings_card = self._section_card(_("Settings"))
+        group = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        group.add_css_class("boxed-list")
         self.desc_row = Adw.EntryRow(title=_("Description"))
         self.desc_row.set_text(self.log.desc)
         self.desc_row.connect("changed", self._on_desc_changed)
-        group.add(self.desc_row)
+        group.append(self.desc_row)
 
         self.cpi_row = Adw.SpinRow.new_with_range(1, 100000, 50)
         self.cpi_row.set_title(_("CPI (DPI)"))
@@ -106,18 +116,27 @@ class SensorPage(Gtk.Box):
         self.cpi_row.set_digits(0)
         self.cpi_row.set_value(self.log.cpi)
         self.cpi_row.connect("notify::value", self._on_cpi_changed)
-        group.add(self.cpi_row)
-        content.append(group)
+        group.append(self.cpi_row)
+        settings_card.append(group)
+        columns.append(settings_card)
+
+        track_card = self._section_card(_("X vs. Y"))
+        self.track = TrajectoryView(118)
+        self.track.set_vexpand(True)
+        track_card.append(self.track)
+        columns.append(track_card)
+        content.append(columns)
 
         # --------------------------------------------------------- resultado
-        result = Adw.PreferencesGroup(title=_("Result"))
-        self.val_events = self._result_row(result, _("Events"))
-        self.val_duration = self._result_row(result, _("Duration"))
-        self.val_sum_x = self._result_row(result, _("Sum X"))
-        self.val_sum_y = self._result_row(result, _("Sum Y"))
-        self.val_path = self._result_row(result, _("Path"))
-        self.val_rate = self._result_row(result, _("Average report rate"))
-        content.append(result)
+        content.append(self._section_label(_("Result")))
+        results = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True)
+        self.val_events = self._result_tile(results, _("Events"), big=True)
+        self.val_duration = self._result_tile(results, _("Duration"), big=True)
+        self.val_rate = self._result_tile(results, _("Average report rate"))
+        self.val_sum_x = self._result_tile(results, _("Sum X"))
+        self.val_sum_y = self._result_tile(results, _("Sum Y"))
+        self.val_path = self._result_tile(results, _("Path"))
+        content.append(results)
 
         self._set_idle_text()
         self._update_summary()
@@ -128,24 +147,69 @@ class SensorPage(Gtk.Box):
     def _button(label, icon, callback):
         content = Adw.ButtonContent(label=label, icon_name=icon)
         button = Gtk.Button(child=content)
-        button.add_css_class("pill")
+        button.add_css_class("g-ghost")
         button.connect("clicked", lambda *_: callback())
         return button
 
     @staticmethod
-    def _result_row(group, title):
-        row = Adw.ActionRow(title=title)
-        value = Gtk.Label(label="—", xalign=1, selectable=True)
-        value.add_css_class("numeric")
-        row.add_suffix(value)
-        group.add(row)
+    def _action_tile(label, icon, callback, primary=False):
+        box = Gtk.Box(spacing=14, halign=Gtk.Align.CENTER)
+        box.append(Gtk.Image(icon_name=icon, pixel_size=28))
+        title = Gtk.Label(label=label.upper(), xalign=0)
+        title.add_css_class("tile-title")
+        box.append(title)
+        button = Gtk.Button(child=box)
+        button.add_css_class("action-tile")
+        if primary:
+            button.add_css_class("primary")
+        button.connect("clicked", lambda *_: callback())
+        return button
+
+    @staticmethod
+    def _section_label(text):
+        label = Gtk.Label(label=text.upper(), xalign=0)
+        label.add_css_class("section-title")
+        return label
+
+    def _section_card(self, title):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.add_css_class("g-card")
+        box.add_css_class("g-card-pad")
+        box.append(self._section_label(title))
+        return box
+
+    @staticmethod
+    def _result_tile(parent, title, big=False):
+        tile = Gtk.Box(spacing=12)
+        tile.add_css_class("g-card")
+        tile.add_css_class("stat-tile")
+        bar = Gtk.Box()
+        bar.add_css_class("stat-accent")
+        tile.append(bar)
+        inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, hexpand=True)
+        label = Gtk.Label(label=title.upper(), xalign=0, wrap=True)
+        label.add_css_class("stat-label")
+        value = Gtk.Label(label="—", xalign=0, wrap=True, selectable=True)
+        value.add_css_class("stat-value")
+        if big:
+            value.add_css_class("big")
+        inner.append(label)
+        inner.append(value)
+        tile.append(inner)
+        index = getattr(parent, "_tiles", 0)
+        parent.attach(tile, index % 3, index // 3, 1, 1)
+        parent._tiles = index + 1
         return value
 
-    def _set_status(self, title, text, live=""):
+    def _set_status(self, title, text, live="", kind="idle"):
         self.status_title.set_label(title)
         self.status_text.set_label(text)
         self.status_live.set_label(live)
         self.status_live.set_visible(bool(live))
+        for css in ("ok", "warn", "rec"):
+            self.status_led.remove_css_class(css)
+        if kind in ("ok", "warn", "rec"):
+            self.status_led.add_css_class(kind)
 
     def _set_idle_text(self):
         self._set_status(
@@ -273,7 +337,7 @@ class SensorPage(Gtk.Box):
         self.log.clear()
         self._update_summary()
         self._update_buttons()
-        self._set_status(_("Cancelled"), _("The test was cancelled."))
+        self._set_status(_("Cancelled"), _("The test was cancelled."), kind="warn")
 
     def _live_text(self):
         unit = _("counts")
@@ -294,6 +358,7 @@ class SensorPage(Gtk.Box):
         self._sx += report.dx
         self._sy += report.dy
         self._path += math.hypot(report.dx, report.dy)
+        self.pad.trace_add(self._sx, self._sy)
 
     def _tick(self):
         cap = self.capture
@@ -340,7 +405,8 @@ class SensorPage(Gtk.Box):
         if cap.error:
             self._timer = None
             self._end()
-            self._set_status(_("Mouse disconnected"), _("The device stopped responding."))
+            self._set_status(_("Mouse disconnected"), _("The device stopped responding."),
+                             kind="warn")
             self.win.refresh_devices()
             return False
 
@@ -367,9 +433,11 @@ class SensorPage(Gtk.Box):
                 )
                 + "\n"
                 + _("Now use “Collect”."),
+                kind="ok",
             )
         else:
-            self._set_status(_("Measure CPI"), _("No movement was recorded. Try again."))
+            self._set_status(_("Measure CPI"), _("No movement was recorded. Try again."),
+                             kind="warn")
         self._update_summary()
 
     def _finish_collect(self):
@@ -380,11 +448,12 @@ class SensorPage(Gtk.Box):
     def _show_done(self):
         self._update_summary()
         if self.log.count == 0:
-            self._set_status(_("No data"), _("No movement was recorded."))
+            self._set_status(_("No data"), _("No movement was recorded."), kind="warn")
             return
         self._set_status(
             _("Done"),
             _("Press “Plots” (F3) to view the data or “Save CSV” to keep the log."),
+            kind="ok",
         )
 
     # ================================================================ summary
@@ -394,7 +463,10 @@ class SensorPage(Gtk.Box):
             for label in (self.val_events, self.val_duration, self.val_sum_x,
                           self.val_sum_y, self.val_path, self.val_rate):
                 label.set_label("—")
+            self.track.set_counts(None, None)
             return
+        # O log guarda dy com positivo = para cima; a prévia segue a tela (para baixo).
+        self.track.set_counts(self.log.dx(), -self.log.dy())
         unit = _("counts")
         dx, dy, path = self.log.delta_x(), self.log.delta_y(), self.log.path()
         self.val_events.set_label(fmt_int(n))
@@ -496,8 +568,6 @@ class SensorPage(Gtk.Box):
         self.log.cpi = float(self.cpi_row.get_value())
         self._update_summary()
         self._update_buttons()
-        self._set_status(
-            _("File loaded"), os.path.basename(path)
-        )
+        self._set_status(_("File loaded"), os.path.basename(path), kind="ok")
         if self.log.count > 1:
             self.open_plots()

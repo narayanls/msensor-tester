@@ -1,4 +1,7 @@
-"""Janela de análise com matplotlib: contagens X, Y, XY × tempo e trajetória X × Y."""
+"""Janela de análise com matplotlib: contagens X, Y, XY × tempo e trajetória X × Y.
+
+Estilo gamer: fundo escuro, cores neon do tema e brilho nas linhas suavizadas.
+"""
 
 import gi
 
@@ -12,19 +15,12 @@ from core import APP_NAME  # noqa: E402
 from core.i18n import _  # noqa: E402
 
 from .format import fmt_int  # noqa: E402
+from .theme import mix, theme, to_hex  # noqa: E402
 
 SMOOTH_MS = 8.0          # janela da média (125 Hz), igual ao "plot_fit" do MouseTester
 
-COLORS = {
-    "x": ("#1c71d8", "#62a0ea"),       # (tema claro, tema escuro)
-    "y": ("#c01c28", "#f66151"),
-    "single": ("#26a269", "#57e389"),
-}
-SMOOTH_COLORS = {
-    "x": ("#0b3d7a", "#c6dcf7"),
-    "y": ("#6d0f16", "#fbc3be"),
-    "single": ("#0f5132", "#c4f5d4"),
-}
+# Papéis de cor → cor do tema (ver ui/theme.py).
+ROLES = {"x": "primary", "y": "secondary", "single": "primary"}
 
 
 def plot_types():
@@ -82,8 +78,13 @@ class PlotWindow(Adw.Window):
         keys = [k for k, _l in self.types]
 
         # -------------------------------------------------------------- UI
+        self.add_css_class("gamer")
         header = Adw.HeaderBar()
+        title = Gtk.Label(label=_("Plots").upper())
+        title.add_css_class("brand-accent")
+        header.set_title_widget(title)
         controls = Gtk.Box(spacing=10)
+        controls.add_css_class("plot-controls")
         for side in ("top", "bottom"):
             getattr(controls, f"set_margin_{side}")(8)
         for side in ("start", "end"):
@@ -123,7 +124,6 @@ class PlotWindow(Adw.Window):
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(controls)
-        box.append(Gtk.Separator())
         box.append(self.canvas)
         box.append(self.navbar)
 
@@ -132,8 +132,18 @@ class PlotWindow(Adw.Window):
         toolbar_view.set_content(box)
         self.set_content(toolbar_view)
 
-        Adw.StyleManager.get_default().connect("notify::dark", lambda *_: self.schedule())
+        self._theme_handler = theme.connect("changed", lambda *_: self.schedule())
+        self.connect("close-request", self._on_close)
         self.refresh()
+
+    def _on_close(self, *_args):
+        if self._theme_handler:
+            theme.disconnect(self._theme_handler)
+            self._theme_handler = None
+        if self._pending:
+            GLib.source_remove(self._pending)
+            self._pending = None
+        return False
 
     @staticmethod
     def _dim(text):
@@ -164,20 +174,26 @@ class PlotWindow(Adw.Window):
         return False
 
     # ================================================================ tema
-    def _theme(self):
-        dark = Adw.StyleManager.get_default().get_dark()
+    @staticmethod
+    def _theme():
         return {
-            "dark": dark,
-            "bg": "#242424" if dark else "#fafafa",
-            "fg": "#e8e8e8" if dark else "#1e1e1e",
-            "grid": "#ffffff" if dark else "#000000",
+            "dark": theme.dark,
+            "bg": theme.hex("bg"),
+            "panel": theme.hex("surface"),
+            "fg": theme.hex("text"),
+            "muted": theme.hex("muted"),
+            "grid": theme.primary,
         }
 
-    def _color(self, name, theme):
-        return COLORS[name][1 if theme["dark"] else 0]
+    @staticmethod
+    def _color(name, _theme=None):
+        return getattr(theme, ROLES[name])
 
-    def _smooth_color(self, name, theme):
-        return SMOOTH_COLORS[name][1 if theme["dark"] else 0]
+    @staticmethod
+    def _smooth_color(name, _theme=None):
+        # Linha suavizada: a cor da série puxada para a cor do texto (contrasta
+        # tanto no tema escuro quanto no claro).
+        return to_hex(mix(theme.rgba(ROLES[name]), theme.rgba("text"), 0.5))
 
     # =============================================================== desenho
     def _series(self, ax, x, y, name, theme, label=None, allow_smooth=True):
@@ -191,6 +207,10 @@ class PlotWindow(Adw.Window):
             ax.vlines(x, 0, np.nan_to_num(y), colors=color, lw=0.6, alpha=0.6, rasterized=many)
         if allow_smooth and self.smooth_check.get_active():
             sx, sy = smooth(x, y)
+            glow = self._color(name, theme)
+            strength = 1.0 if theme.dark else 0.6
+            for lw, alpha in ((7, 0.10 * strength), (4, 0.20 * strength)):
+                ax.plot(sx, sy, "-", lw=lw, color=glow, alpha=alpha, solid_capstyle="round")
             ax.plot(sx, sy, "-", lw=1.8, color=self._smooth_color(name, theme))
 
     def refresh(self):
@@ -199,7 +219,7 @@ class PlotWindow(Adw.Window):
         fig.clear()
         fig.set_facecolor(theme["bg"])
         ax = fig.add_subplot(111)
-        ax.set_facecolor(theme["bg"])
+        ax.set_facecolor(theme["panel"])
 
         kind = self.types[self.type_dd.get_selected()][0]
         # Linhas/hastes/suavizado só se aplicam aos gráficos × tempo.
@@ -228,8 +248,13 @@ class PlotWindow(Adw.Window):
             x = np.cumsum(self.dx[a:b])
             y = np.cumsum(self.dy[a:b])
             color = self._color("single", theme)
+            ax.plot(x, y, "-", lw=5, color=color, alpha=0.08, solid_capstyle="round")
             ax.plot(x, y, "-", lw=1.0, color=color, alpha=0.6)
             ax.plot(x, y, linestyle="none", marker="o", markersize=2, color=color)
+            if len(x):
+                ax.plot(x[:1], y[:1], marker="o", markersize=7, color=self._color("y", theme))
+                ax.plot(x[-1:], y[-1:], marker="o", markersize=7, color="#ffffff",
+                        markeredgecolor=color, markeredgewidth=2)
             ax.set_aspect("equal", adjustable="datalim")
             ax.set_xlabel(_("xCounts"))
             ax.set_ylabel(_("yCounts"))
@@ -237,7 +262,7 @@ class PlotWindow(Adw.Window):
         title = self.desc or APP_NAME
         if self.cpi > 0:
             title += f"\n{fmt_int(self.cpi)} cpi"
-        ax.set_title(title, color=theme["fg"], fontsize=11)
+        ax.set_title(title, color=theme["fg"], fontsize=11, fontweight="bold")
         self._style_axes(ax, theme)
         self.canvas.draw_idle()
 
@@ -245,7 +270,7 @@ class PlotWindow(Adw.Window):
     def _legend(ax, theme):
         leg = ax.legend(loc="upper right", markerscale=3, frameon=True)
         leg.get_frame().set_facecolor(theme["bg"])
-        leg.get_frame().set_edgecolor(theme["fg"])
+        leg.get_frame().set_edgecolor(theme["grid"])
         leg.get_frame().set_alpha(0.8)
         for text in leg.get_texts():
             text.set_color(theme["fg"])
@@ -253,10 +278,13 @@ class PlotWindow(Adw.Window):
     @staticmethod
     def _style_axes(ax, theme):
         fg = theme["fg"]
-        ax.tick_params(colors=fg, labelsize=9)
+        ax.tick_params(colors=theme["muted"], labelsize=9)
         ax.xaxis.label.set_color(fg)
         ax.yaxis.label.set_color(fg)
-        for spine in ax.spines.values():
-            spine.set_color(fg)
-            spine.set_alpha(0.35)
-        ax.grid(True, color=theme["grid"], alpha=0.12, lw=0.8)
+        for side, spine in ax.spines.items():
+            if side in ("top", "right"):
+                spine.set_visible(False)
+            else:
+                spine.set_color(theme["grid"])
+                spine.set_alpha(0.45)
+        ax.grid(True, color=theme["grid"], alpha=0.10, lw=0.8, linestyle=(0, (2, 4)))

@@ -1,4 +1,8 @@
-"""Janela principal: seletor de mouse, abas Sensor / Polling rate e ciclo de captura."""
+"""Janela principal: seletor de mouse, abas Sensor / Polling rate e ciclo de captura.
+
+Layout gamer: cabeçalho com a marca, barra lateral de navegação (estilo
+"launcher"), barra do dispositivo com status em destaque e as páginas.
+"""
 
 import errno
 import os
@@ -9,7 +13,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from core import APP_NAME  # noqa: E402
+from core import APP_NAME, APP_VERSION  # noqa: E402
 from core.capture import Capture, CaptureError, DeviceDetector, probe_grab  # noqa: E402
 from core.debuglog import log  # noqa: E402
 from core.devices import list_mice  # noqa: E402
@@ -24,7 +28,8 @@ from .updates import UpdateController  # noqa: E402
 class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app, settings):
         super().__init__(application=app, title=APP_NAME)
-        self.set_default_size(940, 800)
+        self.set_default_size(1120, 860)
+        self.set_size_request(760, 600)
         self.settings = settings
         self.devices = []
         self.busy_paths = set()
@@ -34,32 +39,11 @@ class MainWindow(Adw.ApplicationWindow):
         self._updating_devices = False
         self.updates = UpdateController(self)
 
+        self.add_css_class("gamer")
+
         # ----------------------------------------------------------- header
         header = Adw.HeaderBar()
-
-        self.stack = Adw.ViewStack()
-        switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
-        header.set_title_widget(switcher)
-
-        device_box = Gtk.Box(spacing=4)
-        self.device_model = Gtk.StringList()
-        self.device_dropdown = Gtk.DropDown(model=self.device_model)
-        self.device_dropdown.set_tooltip_text(_("Mouse to test"))
-        self.device_dropdown.set_factory(self._label_factory(ellipsize=True))
-        self.device_dropdown.set_list_factory(self._label_factory(ellipsize=False))
-        self.device_dropdown.connect("notify::selected", self._on_device_selected)
-        device_box.append(self.device_dropdown)
-
-        self.detect_button = Gtk.Button(icon_name="find-location-symbolic")
-        self.detect_button.set_tooltip_text(_("Detect: move the mouse you want to test"))
-        self.detect_button.connect("clicked", lambda *_: self.start_detection())
-        device_box.append(self.detect_button)
-
-        self.refresh_button = Gtk.Button(icon_name="view-refresh-symbolic")
-        self.refresh_button.set_tooltip_text(_("Refresh the list of mice"))
-        self.refresh_button.connect("clicked", lambda *_: self.refresh_devices())
-        device_box.append(self.refresh_button)
-        header.pack_start(device_box)
+        header.set_title_widget(self._brand())
 
         menu = Gio.Menu()
         menu.append(_("Preferences"), "app.preferences")
@@ -78,17 +62,98 @@ class MainWindow(Adw.ApplicationWindow):
         self.banner.connect("button-clicked", lambda *_: show_permission_dialog(self))
 
         # ------------------------------------------------------------ pages
+        self.stack = Gtk.Stack(
+            transition_type=Gtk.StackTransitionType.CROSSFADE,
+            transition_duration=180,
+            hexpand=True,
+            vexpand=True,
+        )
         self.sensor_page = SensorPage(self)
         self.polling_page = PollingPage(self)
-        self.stack.add_titled_with_icon(
-            self.sensor_page, "sensor", _("Sensor"), "input-mouse-symbolic"
-        )
-        self.stack.add_titled_with_icon(
-            self.polling_page, "polling", _("Polling rate"), "power-profile-performance-symbolic"
-        )
+        self.stack.add_named(self.sensor_page, "sensor")
+        self.stack.add_named(self.polling_page, "polling")
         self.stack.connect("notify::visible-child", self._on_page_changed)
 
-        self.toasts = Adw.ToastOverlay(child=self.stack)
+        # ------------------------------------------------- barra lateral
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        rail.add_css_class("nav-rail")
+        self.nav_buttons = {}
+        first = None
+        for name, label, icon in (
+            ("sensor", _("Sensor"), "input-mouse-symbolic"),
+            ("polling", _("Polling rate"), "power-profile-performance-symbolic"),
+        ):
+            button = self._nav_button(label, icon)
+            if first is None:
+                first = button
+                button.set_active(True)
+            else:
+                button.set_group(first)
+            button.connect("toggled", self._on_nav_toggled, name)
+            rail.append(button)
+            self.nav_buttons[name] = button
+        rail.append(Gtk.Box(vexpand=True))
+        for icon, tooltip, action in (
+            ("utilities-terminal-symbolic", _("Diagnostics…"), "app.diagnostics"),
+            ("emblem-system-symbolic", _("Preferences"), "app.preferences"),
+        ):
+            small = Gtk.Button(icon_name=icon, action_name=action, halign=Gtk.Align.CENTER)
+            small.set_tooltip_text(tooltip)
+            small.add_css_class("nav-small")
+            rail.append(small)
+
+        # ------------------------------------------------ barra do mouse
+        device_bar = Gtk.Box(spacing=14)
+        device_bar.add_css_class("device-bar")
+
+        icon_box = Gtk.Box(valign=Gtk.Align.CENTER)
+        icon_box.add_css_class("device-icon")
+        icon_box.append(Gtk.Image(icon_name="input-mouse-symbolic", pixel_size=22))
+        device_bar.append(icon_box)
+
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True,
+                       valign=Gtk.Align.CENTER)
+        caption = Gtk.Label(label=_("Mouse to test").upper(), xalign=0)
+        caption.add_css_class("section-title")
+        self.device_model = Gtk.StringList()
+        self.device_dropdown = Gtk.DropDown(model=self.device_model, halign=Gtk.Align.START)
+        self.device_dropdown.set_tooltip_text(_("Mouse to test"))
+        self.device_dropdown.set_factory(self._label_factory(ellipsize=True))
+        self.device_dropdown.set_list_factory(self._label_factory(ellipsize=False))
+        self.device_dropdown.connect("notify::selected", self._on_device_selected)
+        self.device_meta = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.device_meta.add_css_class("device-meta")
+        info.append(caption)
+        info.append(self.device_dropdown)
+        info.append(self.device_meta)
+        device_bar.append(info)
+
+        self.device_chip = Gtk.Label(valign=Gtk.Align.CENTER)
+        self.device_chip.add_css_class("chip")
+        device_bar.append(self.device_chip)
+
+        self.detect_button = Gtk.Button(icon_name="find-location-symbolic", valign=Gtk.Align.CENTER)
+        self.detect_button.add_css_class("g-icon")
+        self.detect_button.set_tooltip_text(_("Detect: move the mouse you want to test"))
+        self.detect_button.connect("clicked", lambda *_: self.start_detection())
+        device_bar.append(self.detect_button)
+
+        self.refresh_button = Gtk.Button(icon_name="view-refresh-symbolic", valign=Gtk.Align.CENTER)
+        self.refresh_button.add_css_class("g-icon")
+        self.refresh_button.set_tooltip_text(_("Refresh the list of mice"))
+        self.refresh_button.connect("clicked", lambda *_: self.refresh_devices())
+        device_bar.append(self.refresh_button)
+
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        main.append(device_bar)
+        main.append(self.stack)
+
+        body = Gtk.Box()
+        body.add_css_class("gamer-bg")
+        body.append(rail)
+        body.append(main)
+
+        self.toasts = Adw.ToastOverlay(child=body)
 
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(header)
@@ -109,6 +174,45 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ================================================================ helpers
     @staticmethod
+    def _brand():
+        box = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER)
+        icon = Gtk.Image(icon_name="input-mouse-symbolic", pixel_size=18)
+        icon.add_css_class("brand-icon")
+        main = Gtk.Label(label="MSENSOR")
+        main.add_css_class("brand-main")
+        accent = Gtk.Label(label="TESTER")
+        accent.add_css_class("brand-accent")
+        version = Gtk.Label(label=f"v{APP_VERSION}", valign=Gtk.Align.CENTER)
+        version.add_css_class("brand-version")
+        for widget in (icon, main, accent, version):
+            box.append(widget)
+        box.set_tooltip_text(APP_NAME)
+        return box
+
+    @staticmethod
+    def _nav_button(label, icon):
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        content.append(Gtk.Image(icon_name=icon, pixel_size=24))
+        text = Gtk.Label(label=label.upper(), justify=Gtk.Justification.CENTER, wrap=True,
+                         max_width_chars=9)
+        text.add_css_class("nav-label")
+        content.append(text)
+        button = Gtk.ToggleButton(child=content)
+        button.add_css_class("nav-btn")
+        button.set_tooltip_text(label)
+        return button
+
+    def _on_nav_toggled(self, button, name):
+        if button.get_active() and self.stack.get_visible_child_name() != name:
+            self.stack.set_visible_child_name(name)
+
+    def _set_chip(self, text, kind):
+        for css in ("ok", "warn", "bad"):
+            self.device_chip.remove_css_class(css)
+        self.device_chip.add_css_class(kind)
+        self.device_chip.set_label(text.upper())
+
+    @staticmethod
     def _label_factory(ellipsize):
         factory = Gtk.SignalListItemFactory()
 
@@ -116,8 +220,8 @@ class MainWindow(Adw.ApplicationWindow):
             label = Gtk.Label(xalign=0)
             if ellipsize:
                 label.set_ellipsize(Pango.EllipsizeMode.END)
-                label.set_max_width_chars(26)
-                label.set_width_chars(16)
+                label.set_max_width_chars(40)
+                label.set_width_chars(18)
             item.set_child(label)
 
         def bind(_f, item):
@@ -191,12 +295,28 @@ class MainWindow(Adw.ApplicationWindow):
         if self._updating_devices:
             return
         dev = self.current_device()
+        self._update_device_info(dev)
         if dev:
             log.debug("selecionado: %s %r", dev.path, dev.name)
             self.device_dropdown.set_tooltip_text(
                 f"{dev.name}\n{dev.path} · {dev.bus_label} · {dev.usb_id}"
             )
             self.settings.set("device_key", dev.key)
+
+    def _update_device_info(self, dev):
+        if dev is None:
+            self.device_meta.set_label("")
+            self._set_chip(_("No mouse found"), "bad")
+            return
+        self.device_meta.set_label(f"{dev.path}  ·  {dev.bus_label}  ·  {dev.usb_id}")
+        if not dev.readable:
+            self._set_chip(_("no permission"), "bad")
+        elif dev.path in self.busy_paths:
+            self._set_chip(_("in exclusive use"), "warn")
+        elif dev.is_virtual:
+            self._set_chip(_("virtual"), "warn")
+        else:
+            self._set_chip(_("Ready"), "ok")
 
     def start_detection(self):
         if self.capture is not None:
@@ -211,7 +331,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.detector = None
             show_permission_dialog(self)
             return
-        self.detect_button.add_css_class("accent")
+        self.detect_button.add_css_class("active")
         self.toast(_("Move the mouse you want to test…"), timeout=4)
         self._detector_deadline = GLib.get_monotonic_time() + 10_000_000
         self._detector_timer = GLib.timeout_add(50, self._poll_detection)
@@ -239,7 +359,7 @@ class MainWindow(Adw.ApplicationWindow):
         if self.detector:
             self.detector.stop()
             self.detector = None
-        self.detect_button.remove_css_class("accent")
+        self.detect_button.remove_css_class("active")
 
     # =============================================================== capture
     def open_capture(self, grab=None):

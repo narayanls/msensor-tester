@@ -55,38 +55,7 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, Gtk  # noqa: E402
-
-CSS = """
-.hz-value {
-  font-size: 76px;
-  font-weight: 800;
-  font-feature-settings: "tnum";
-}
-.hz-unit { font-size: 22px; font-weight: 600; opacity: 0.6; }
-.hz-caption { font-size: 0.9em; font-weight: bold; opacity: 0.65; letter-spacing: 1px; }
-.stat-tile { padding: 12px 14px; }
-.stat-value { font-size: 22px; font-weight: 700; font-feature-settings: "tnum"; }
-.stat-label { font-size: 0.85em; opacity: 0.7; }
-.instructions { padding: 18px 20px; }
-.recording { color: @error_color; }
-.badge {
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 0.85em;
-  font-weight: bold;
-  background: alpha(@accent_bg_color, 0.15);
-  color: @accent_color;
-}
-.numeric { font-feature-settings: "tnum"; }
-.graph-card { padding: 10px 12px 6px 12px; }
-.test-pad {
-  background: @window_bg_color;
-  border: 2px dashed alpha(@accent_color, 0.55);
-  border-radius: 18px;
-  margin: 12px;
-}
-"""
+from gi.repository import Adw, Gio, Gtk  # noqa: E402
 
 
 class MSensorApp(Adw.Application):
@@ -99,14 +68,10 @@ class MSensorApp(Adw.Application):
         Adw.Application.do_startup(self)
         Gtk.Window.set_default_icon_name(APP_ID)
 
-        provider = Gtk.CssProvider()
-        try:
-            provider.load_from_string(CSS)  # GTK >= 4.12
-        except AttributeError:
-            provider.load_from_data(CSS, -1)
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+        # Visual gamer com as cores do sistema (destaque, claro/escuro, fundos).
+        from ui.theme import theme
+
+        theme.attach(self.settings.get("accent_color"), self.settings.get("color_scheme"))
 
         for name, callback, accels in (
             ("quit", lambda *_: self.quit(), ["<primary>q"]),
@@ -138,6 +103,20 @@ class MSensorApp(Adw.Application):
     def _on_check_updates(self, *_args):
         if self.window:
             self.window.updates.check(manual=True)
+
+    def set_accent(self, key):
+        """Troca a cor de destaque na hora (Preferências → Aparência)."""
+        from ui.theme import theme
+
+        self.settings.set("accent_color", key)
+        theme.set_accent(key)
+
+    def set_color_scheme(self, scheme):
+        """Segue o sistema ou força o modo claro/escuro (Preferências → Aparência)."""
+        from ui.theme import theme
+
+        self.settings.set("color_scheme", scheme)
+        theme.set_scheme(scheme)
 
     def _on_preferences(self, *_args):
         from ui.dialogs import show_preferences

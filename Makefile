@@ -15,7 +15,8 @@ LOCALEDIR := usr/share/locale
 PODIR     := po
 POT       := $(PODIR)/$(DOMAIN).pot
 VERSION   := $(shell sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' $(APPDIR)/core/__init__.py)
-LINGUAS   := $(shell grep -v '^\#' $(PODIR)/LINGUAS)
+HASH      := \#
+LINGUAS   := $(shell grep -v '^$(HASH)' $(PODIR)/LINGUAS)
 SOURCES   := $(shell find $(APPDIR) -name '*.py' ! -path '*/__pycache__/*' | LC_ALL=C sort)
 MO_FILES  := $(foreach lang,$(LINGUAS),$(LOCALEDIR)/$(lang)/LC_MESSAGES/$(DOMAIN).mo)
 

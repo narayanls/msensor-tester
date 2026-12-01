@@ -15,6 +15,8 @@ DEFAULTS = {
     "polling_duration": 10,
     "measure_distance_cm": 10.0,
     "language": "auto",        # auto | pt_BR | en
+    "accent_color": "system",  # "system" (cor de destaque do sistema) ou ui/theme.py → PRESETS
+    "color_scheme": "system",  # system | dark | light
     "last_folder": "",
 }
 

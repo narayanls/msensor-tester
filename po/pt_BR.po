@@ -1263,3 +1263,55 @@ msgstr "Nada recebido de “{name}”. É este o mouse que você está movendo?"
 #: usr/share/msensor-tester/ui/window.py:361
 msgid "Test stopped because the window lost focus."
 msgstr "Teste interrompido porque a janela perdeu o foco."
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Neon cyan"
+msgstr "Ciano neon"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Neon magenta"
+msgstr "Magenta neon"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Toxic green"
+msgstr "Verde tóxico"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Lava orange"
+msgstr "Laranja lava"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Ultraviolet"
+msgstr "Ultravioleta"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Crimson red"
+msgstr "Vermelho carmesim"
+
+#: usr/share/msensor-tester/ui/dialogs.py
+msgid "Appearance"
+msgstr "Aparência"
+
+#: usr/share/msensor-tester/ui/dialogs.py
+msgid "Accent color"
+msgstr "Cor de destaque"
+
+#: usr/share/msensor-tester/ui/dialogs.py
+msgid "Color of the highlights, glows and graphs"
+msgstr "Cor dos destaques, do brilho e dos gráficos"
+
+#: usr/share/msensor-tester/ui/dialogs.py
+msgid "Style"
+msgstr "Estilo"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Follow system"
+msgstr "Seguir o sistema"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Dark"
+msgstr "Escuro"
+
+#: usr/share/msensor-tester/ui/theme.py
+msgid "Light"
+msgstr "Claro"

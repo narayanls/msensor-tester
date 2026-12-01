@@ -1,4 +1,4 @@
-"""Menu → Diagnóstico: mostra o relatório de core/diagnostics.py."""
+"""Menu → Diagnóstico: mostra o relatório de core/diagnostics.py num console estilo terminal."""
 
 import threading
 
@@ -23,16 +23,21 @@ class DiagnosticsWindow(Adw.Window):
         self.parent_win = parent
         self._running = False
 
+        self.add_css_class("gamer")
         header = Adw.HeaderBar()
+        title = Gtk.Label(label=_("Diagnostics").upper())
+        title.add_css_class("brand-accent")
+        header.set_title_widget(title)
         self.run_button = Gtk.Button(
             child=Adw.ButtonContent(label=_("Run again"), icon_name="view-refresh-symbolic")
         )
+        self.run_button.add_css_class("g-ghost")
         self.run_button.connect("clicked", lambda *_: self.run())
         header.pack_start(self.run_button)
         self.copy_button = Gtk.Button(
             child=Adw.ButtonContent(label=_("Copy"), icon_name="edit-copy-symbolic")
         )
-        self.copy_button.add_css_class("suggested-action")
+        self.copy_button.add_css_class("g-primary")
         self.copy_button.connect("clicked", lambda *_: self.copy())
         header.pack_end(self.copy_button)
 
@@ -40,8 +45,9 @@ class DiagnosticsWindow(Adw.Window):
         self.banner.set_revealed(True)
 
         self.view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.view.add_css_class("terminal")
         for side in ("top", "bottom", "left", "right"):
-            getattr(self.view, f"set_{side}_margin")(14)
+            getattr(self.view, f"set_{side}_margin")(18)
         scrolled = Gtk.ScrolledWindow(child=self.view, vexpand=True)
 
         self.toasts = Adw.ToastOverlay(child=scrolled)
@@ -59,7 +65,7 @@ class DiagnosticsWindow(Adw.Window):
         self._running = True
         self.run_button.set_sensitive(False)
         self.copy_button.set_sensitive(False)
-        self.view.get_buffer().set_text(_("Collecting information…"))
+        self.view.get_buffer().set_text("> " + _("Collecting information…") + " _")
         dev = self.parent_win.current_device()
         selected = dev.path if dev else None
         self._progress(LISTEN_SECONDS)

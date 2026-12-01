@@ -147,6 +147,42 @@ def show_preferences(win):
 
     page = Adw.PreferencesPage()
 
+    from .theme import SYSTEM, accent_choices, scheme_choices
+
+    app = win.get_application()
+    look = Adw.PreferencesGroup(title=_("Appearance"))
+
+    schemes = scheme_choices()
+    scheme_keys = [key for key, _label in schemes]
+    scheme = Adw.ComboRow(
+        title=_("Style"),
+        model=Gtk.StringList.new([label for _key, label in schemes]),
+    )
+    current_scheme = settings.get("color_scheme")
+    scheme.set_selected(scheme_keys.index(current_scheme) if current_scheme in scheme_keys else 0)
+    scheme.connect(
+        "notify::selected",
+        lambda row, _p: app.set_color_scheme(scheme_keys[row.get_selected()]),
+    )
+    look.add(scheme)
+
+    choices = accent_choices()
+    keys = [key for key, _label in choices]
+    accent = Adw.ComboRow(
+        title=_("Accent color"),
+        subtitle=_("Color of the highlights, glows and graphs"),
+        model=Gtk.StringList.new([label for _key, label in choices]),
+    )
+    current_accent = settings.get("accent_color")
+    accent.set_selected(keys.index(current_accent) if current_accent in keys
+                        else keys.index(SYSTEM))
+    accent.connect(
+        "notify::selected",
+        lambda row, _p: app.set_accent(keys[row.get_selected()]),
+    )
+    look.add(accent)
+    page.add(look)
+
     tests = Adw.PreferencesGroup(title=_("Tests"))
     lock = Adw.SwitchRow(
         title=_("Lock the cursor during tests"),
