@@ -1,5 +1,7 @@
 # MSensor Tester
 
+[![Downloads](https://img.shields.io/github/downloads/narayanls/msensor-tester/total?label=downloads&color=brightgreen)](https://github.com/narayanls/por-ai/releases)
+
 **Português** · [English](README.en.md)
 
 Teste de **rastreio do sensor** e de **polling rate** de mouses para Linux, feito em Python com GTK 4 e libadwaita.
