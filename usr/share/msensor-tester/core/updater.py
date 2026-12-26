@@ -287,6 +287,7 @@ TERMINALS = {
     # O Zashterminal digita o comando no shell do usuário (bash, fish…). O "exec"
     # troca esse shell pelo script, e a aba fecha quando ele termina.
     "zashterminal": ["--new-window", "--no-close-after-execute", "-e", "exec"],
+    "ashyterm": ["-e"],
     "xdg-terminal-exec": [],
     "konsole": ["-e"],
     "gnome-terminal": ["--"],
