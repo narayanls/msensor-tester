@@ -337,6 +337,22 @@ msgstr ""
 msgid "Automatic installation requires pacman and pkexec."
 msgstr "A instalação automática precisa do pacman e do pkexec."
 
+#: usr/share/msensor-tester/core/updater.py:245
+msgid ""
+"The system has no password dialog (polkit agent) and no terminal could be "
+"opened. Install it manually with:"
+msgstr ""
+"O sistema não tem uma janela de senha (agente polkit) e nenhum terminal pôde "
+"ser aberto. Instale manualmente com:"
+
+#: usr/share/msensor-tester/core/updater.py:248
+msgid "The installation was not completed in the terminal."
+msgstr "A instalação não foi concluída no terminal."
+
+#: usr/share/msensor-tester/core/updater.py:366
+msgid "Press Enter to close…"
+msgstr "Pressione Enter para fechar…"
+
 #: usr/share/msensor-tester/core/updater.py:233
 msgid "Authorization was not granted."
 msgstr "A autorização não foi concedida."
@@ -1131,6 +1147,10 @@ msgstr "Erro inesperado: {error}"
 #: usr/share/msensor-tester/ui/updates.py:222
 msgid "Installing… Enter your password if the system asks for it."
 msgstr "Instalando… Digite sua senha se o sistema pedir."
+
+#: usr/share/msensor-tester/ui/updates.py:232
+msgid "Installing… Enter your password in the terminal window that opened."
+msgstr "Instalando… Digite sua senha na janela do terminal que abriu."
 
 #: usr/share/msensor-tester/ui/updates.py:258
 msgid "Update cancelled"

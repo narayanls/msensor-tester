@@ -195,7 +195,8 @@ class UpdateController:
             try:
                 package = updater.download(release, on_progress, cancel)
                 GLib.idle_add(self._installing_phase, dialog, bar)
-                updater.install(package)
+                updater.install(
+                    package, on_terminal=lambda: GLib.idle_add(self._terminal_phase, dialog))
                 result = None
             except updater.UpdateCancelled:
                 result = "cancelled"
@@ -224,6 +225,11 @@ class UpdateController:
         dialog.set_can_close(False)
         bar.set_fraction(1.0)
         bar.set_text("")
+        return False
+
+    @staticmethod
+    def _terminal_phase(dialog):
+        dialog.set_body(_("Installing… Enter your password in the terminal window that opened."))
         return False
 
     def _finished(self, progress_dialog, closed, release, error):
